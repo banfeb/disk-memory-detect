@@ -6,7 +6,7 @@ DMD 扫描指定目录，记录文件大小快照，找出两次扫描之间增�
 
 ## Windows 双击启动
 
-打开[最新版下载页](https://github.com/banfeb/disk-memory-detect/releases/latest)，在 **Assets** 中下载 `DMD-v版本号-Windows-x64.exe`，放到可写目录后双击启动，无需安装 Python。旁边的 `.sha256` 文件可用于校验下载。
+打开[最新版下载页](https://github.com/banfeb/disk-memory-detect/releases/latest)，在 **Assets** 中下载 `DMD-v版本号-Windows-x64.exe`，放到可写目录后双击启动，无需安装 Python。
 
 也可以将一个文件夹拖到程序图标上预选目录。点击「开始扫描」后才会读取该目录中的文件。
 
@@ -103,7 +103,7 @@ git tag -a v0.5.1 -m "DMD v0.5.1"
 git push origin v0.5.1
 ```
 
-推送 `v数字.数字.数字` 标签时，GitHub Actions 会在 Windows x64 上运行测试、打包 EXE 并计算 SHA-256。校验通过后，工作流为该标签创建 GitHub Release，附上 EXE 和校验文件。普通分支推送不会触发发布。若只想试打包，打开 [Windows release](https://github.com/banfeb/disk-memory-detect/actions/workflows/release.yml)，在 `main` 上选择 **Run workflow**，可从运行记录下载预览包。
+推送 `v数字.数字.数字` 标签时，GitHub Actions 会在 Windows x64 上运行测试、打包并校验 EXE。通过后，工作流会为该标签创建 GitHub Release，只上传一个 EXE。普通分支推送不会触发发布。若只想试打包，打开 [Windows release](https://github.com/banfeb/disk-memory-detect/actions/workflows/release.yml)，在 `main` 上选择 **Run workflow**，可从运行记录下载预览包。
 
 ## 本地验证
 

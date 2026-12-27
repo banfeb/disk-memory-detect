@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       commit: ${{ steps.package.outputs.commit }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,20 +34,18 @@ jobs:
         run: python -m unittest discover -s tests -t . -v
       - name: Build standalone desktop app
         run: python tools/build_windows.py
-      - name: Prepare EXE and SHA-256
+      - name: Prepare standalone EXE
         id: package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path release | Out-Null
-          $exe = Join-Path 'release' $env:ASSET
-          Move-Item -LiteralPath DMD.exe -Destination $exe
-          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -LiteralPath "$exe.sha256" -Encoding ascii -NoNewline -Value "$hash  $env:ASSET`n"
+          Rename-Item -LiteralPath DMD.exe -NewName $env:ASSET
+          $hash = (Get-FileHash -LiteralPath $env:ASSET -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
           "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-x64
-          path: release/
+          path: ${{ env.ASSET }}
           if-no-files-found: error
           retention-days: 7
 
@@ -62,9 +61,11 @@ jobs:
         with:
           name: windows-x64
       - name: Verify the Windows build
+        env:
+          BUILD_SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
           test -s "$ASSET"
-          sha256sum "$ASSET" | diff - "$ASSET.sha256"
+          printf '%s  %s\n' "$BUILD_SHA256" "$ASSET" | sha256sum --check --strict -
       - name: Publish GitHub Release
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
@@ -74,7 +75,7 @@ jobs:
           # A tag may have moved while the Windows build was running.
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
           test "$commit" = "$BUILD_COMMIT"
-          gh release create "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256" \
+          gh release create "$GITHUB_REF_NAME" "$ASSET" \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "DMD $GITHUB_REF_NAME" --generate-notes \
             --notes "下载 $ASSET，放到可写目录中双击启动，无需安装 Python。升级时保留 EXE 同目录下的 history 文件夹。"
