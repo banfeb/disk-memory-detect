@@ -94,3 +94,11 @@ class AnalysisTests(unittest.TestCase):
         token.set()
         with self.assertRaises(ScanCancelled):
             analyze(None, folder("R"), cancel=token)
+
+    def test_legacy_change_tree_direct_totals(self):
+        from dmd.directory_usage_tracker import DirectoryUsageTracker as Tracker
+        a = folder("R", folder("R/x", file("R/x/gone", 55)))
+        b = folder("R", file("R/x", 7), folder("R/y", file("R/y/new", 6)))
+        changes = Tracker.get_change_folders_tree(a, b, "R")
+        self.assertEqual(Tracker.get_top_n_memory_consuming_folders("R", changes, 5, 0),
+                         [{"R": 7}, {"R/y": 6}])

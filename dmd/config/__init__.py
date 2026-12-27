@@ -1,6 +1,5 @@
 import argparse
 from dataclasses import dataclass, field
-from functools import lru_cache
 from typing import Optional
 
 
@@ -26,7 +25,7 @@ class RunnerConfig:
     """显示增加内容最多的文件夹数目"""
     min_size: int = 0
     """文件夹增加的最小大小"""
-    lookback_days: int = 365
+    lookback_days: int = 7
     """检索的时间范围，单位天"""
 
 
@@ -36,7 +35,7 @@ class Config:
     RC: RunnerConfig = field(default_factory=RunnerConfig)
     @classmethod
     def from_env(cls, args: Optional[argparse.Namespace] = None) -> "Config":
-        sv = SaveConfig()
+        sv = SaveConfig(dir_path=getattr(args, "history_dir", "./history"))
         if args is None:
             rc = RunnerConfig()
         else:
@@ -48,6 +47,5 @@ class Config:
         return cls(sv, rc)
 
 
-#@lru_cache()
 def get_config(args: Optional[argparse.Namespace] = None) -> Config:
     return Config.from_env(args)

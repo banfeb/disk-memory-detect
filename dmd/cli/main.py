@@ -1,25 +1,30 @@
 import argparse
-from dmd.logger import get_logger
+import sys
 
-logger = get_logger(__name__)
+from dmd.cli.run import cmd_init
+from dmd.scanner import ScanCancelled
 
-def main():
-    import dmd.cli.run
-    CMD_MODULES = [dmd.cli.run]
-    parser = argparse.ArgumentParser(
-        description="dmd CLI"
-    )
-    subparsers = parser.add_subparsers(required=False, dest='subcommand')
-    cmds = {}
-    for cmd_module in CMD_MODULES:
-        new_cmds = cmd_module.cmd_init()
-        for cmd in new_cmds:
-            cmd.subparser_init(subparsers).set_defaults(dispatch_function=cmd.cmd)
-            cmds[cmd.name] = cmd
-    args = parser.parse_args()
-    if args.subcommand in cmds:
-        cmds[args.subcommand].validate(args)
-    if hasattr(args, 'dispatch_function'):
-        args.dispatch_function(args)
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="dmd", description="DMD 磁盘空间变化分析")
+    subparsers = parser.add_subparsers(dest="subcommand")
+    for cmd in cmd_init():
+        cmd.subparser_init(subparsers).set_defaults(command=cmd)
+    args = parser.parse_args(argv)
+    if not args.subcommand:
+        parser.print_help()
+        return 0
+    try:
+        args.command.validate(args)
+        args.command.cmd(args)
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f"dmd  {exc}", file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, ScanCancelled):
+        print("\n已停止", file=sys.stderr)
+        return 130
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

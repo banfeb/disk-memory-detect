@@ -2,3 +2,12 @@
 requirements.txt
 history/*
 !history/.gitkeep
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.coverage
+*.json.gz

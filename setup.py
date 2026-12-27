@@ -1,8 +1,9 @@
 from setuptools import setup, find_packages
 setup(
     name='disk-memory-detect',
-    version='0.1.0',
-    packages=find_packages(),
+    version='0.5.0',
+    packages=find_packages(exclude=("tests", "tests.*")),
+    python_requires=">=3.10",
     author='banfeb',
     description='用于检测磁盘存储变化的项目',
     long_description=open('README.md', encoding='utf-8').read(),

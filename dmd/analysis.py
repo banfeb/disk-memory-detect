@@ -70,6 +70,7 @@ class Analysis:
     moves: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     skipped: int = 0
+    current_errors: int = 0
 
     @property
     def net(self):
@@ -142,6 +143,8 @@ def analyze(old, new, *, topn=10, minsize=0, files=3, lookback_days=7,
             check_cancel(cancel)
         if (previous and previous.get("error")) or (present and present.get("error")):
             result.skipped += 1
+            if present and present.get("error"):
+                result.current_errors += 1
             if result.skipped <= 3:
                 result.warnings.append(f"无法可靠对比，已跳过 {path}")
             return
