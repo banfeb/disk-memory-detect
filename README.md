@@ -1,68 +1,58 @@
-![dmd](./assets/dmd.png)
+# DMD · Disk Memory Detector
 
+[中文使用说明](README.cn.md) · [Windows change notifications and USN Journal notes (Chinese)](docs/incremental.md)
 
+DMD tracks which directories and files grew between scans. It stores gzip-compressed JSON snapshots locally. They contain full paths, so keep the history directory private.
 
-<h1 align="center">DMD - Disk Memory Detector</h1>
+## Get started
 
-
-
-`DMD` (Disk Memory Detector) is a powerful Python command-line tool used for detecting disk file sizes, analyzing folder change trends, and automatically cleaning up old log files. It helps users identify the directories with the fastest disk space growth by recursively scanning folders and comparing status changes at different time points, thereby better managing disk space.
-
-- When scanning for the first time, it can only count the increased directories from the past n days.
-- When not scanning the directory for the first time, it compares changes between two states to identify the directories with the fastest space growth.
-
-
-
-# Getting Started
-
-
-
-## Installation
+Use Python 3.10 or newer. The Windows desktop interface requires Tk. Skip virtual environment creation if you already have one.
 
 ```powershell
-// Open terminal cmd
 git clone https://github.com/banfeb/disk-memory-detect.git
-```
-
-
-
-## Running
-
-Enter the working directory
-
-```cmd
 cd disk-memory-detect
-```
-
-Create a virtual Python environment or activate an existing one
-
-```cmd
-// Create Python virtual environment
 python -m venv .venv
-// Activate virtual environment (PowerShell requires administrator privileges)
-.venv\Scripts\activate
-// PowerShell administrator privilege command
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+.\.venv\Scripts\python.exe -m pip install -e .
+$dmd = ".\.venv\Scripts\dmd.exe"
+& $dmd --help
+& $dmd gui
 ```
 
-Install related packages
+The desktop interface opens without scanning. Select a directory and start a scan to save a baseline. Expand the growth ranking to see files, explore the directory tree and treemap, or select two snapshots on the history tab. The interface and CLI messages are in Chinese.
 
+![DMD](./assets/dmd.png)
+
+## Command line
+
+Start with a small directory. The following examples use this repository's Python package.
+
+```powershell
+& $dmd run .\dmd --topn 5 --minsize 0 --lookback_days 7
+& $dmd run .\dmd --files 5 --summary
+& $dmd history .\dmd
+& $dmd compare .\dmd
+& $dmd compare .\dmd --days 7
+& $dmd compare .\dmd --from 2026-12-01 --to 2026-12-27
+& $dmd watch .\dmd --identify-moves --interval 5 --reconcile 3600
 ```
-pip install -e .
+
+- `run` saves a new snapshot and compares it with the latest valid baseline. On the first run it estimates the current size of surviving files created within the last seven days. Use `--lookback_days` or `--lookback-days` to adjust this estimate.
+- `history` lists snapshots in chronological order. `compare` reads saved snapshots without scanning. By default it compares the last two. Use snapshot filenames or inclusive ISO dates for `--from` and `--to`. With a start bound or `--days`, it compares the earliest and latest entries within the range. Days count back from the last selected snapshot.
+- `watch` starts with a full scan of the requested directory. Windows notifications allow updates to changed paths. An overflow or periodic reconciliation triggers a full scan. Other systems and notification failures fall back to polling. Stop with Ctrl+C. Each changed batch saves a complete snapshot. History is never automatically pruned.
+- `--history-dir PATH` sets the snapshot location for all commands. It defaults to `./history` relative to the current working directory. Use the same location across runs. Existing 0.1.x trees are readable.
+- `--identify-moves` records file identities at additional metadata cost on Windows. Enable it on both scans to recognize unique same-volume moves. Ambiguous hard links and absent IDs fall back to path matching.
+
+## Reading the numbers
+
+Each file contributes once to its direct parent. The default ranking lists positive direct net growth, even if an ancestor shrank. `--topn` defaults to 3. `--minsize` is an inclusive threshold in bytes. `--files` defaults to 3 and accepts 0 to hide details. `--summary` separately groups gross increases by first-level branch and collapses single paths to the deepest common directory. Do not sum the summary and ranking.
+
+Logical file sizes can differ from physical usage due to hard links, sparse files, compression and filesystem metadata. Whole-volume statistics include paths outside the scan. DMD skips symlinks, junctions and the active history folder. Unreadable entries are marked and excluded from the comparison. Older scans may have followed links.
+
+## Tests and bounded benchmark
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -t . -v
+.\.venv\Scripts\python.exe -m benchmarks.benchmark
 ```
 
-Run command
-
-```cmd
-// dmd run F:/F_Disk/projects/langchain_learn --topn 5 --minsize 0
-dmd run [dir_path] [options]
-```
-
-
-
-| Parameter          | Description                                                     |
-| ------------------ | --------------------------------------------------------------- |
-| `dir_path`         | Positional parameter, the disk to scan, use `/`, e.g. `C:/`      |
-| `--topn`           | Optional parameter, display the top N directories with the largest changes |
-| `--minsize`        | Optional parameter, ignore changes smaller than the specified size (in bytes) |
-| `-- lookback_days` | Optional parameter, when scanning the disk for the first time, retrieve folders added within the past lookback_days |
+Tests use small temporary directories and synthetic snapshots. The benchmark creates 256 tiny files and compares in-memory directories with 1,000 and 4,000 entries.
