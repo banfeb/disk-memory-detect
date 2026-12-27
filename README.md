@@ -4,7 +4,11 @@
 
 DMD tracks which directories and files grew between scans. It stores gzip-compressed JSON snapshots locally. They contain full paths, so keep the history directory private.
 
-## Get started
+## Windows desktop
+
+Double-click `DMD.exe` to open the app without a Python installation. Drop a folder onto the executable to preselect it. A scan only starts on request. The app stores history next to the executable, even when launched from a shortcut. Copy the adjacent `history` folder as well if moving your snapshots. The console entry point remains `.venv\Scripts\dmd.exe`.
+
+## Get started from source
 
 Use Python 3.10 or newer. The Windows desktop interface requires Tk. Skip virtual environment creation if you already have one.
 
@@ -47,6 +51,15 @@ Start with a small directory. The following examples use this repository's Pytho
 Each file contributes once to its direct parent. The default ranking lists positive direct net growth, even if an ancestor shrank. `--topn` defaults to 3. `--minsize` is an inclusive threshold in bytes. `--files` defaults to 3 and accepts 0 to hide details. `--summary` separately groups gross increases by first-level branch and collapses single paths to the deepest common directory. Do not sum the summary and ranking.
 
 Logical file sizes can differ from physical usage due to hard links, sparse files, compression and filesystem metadata. Whole-volume statistics include paths outside the scan. DMD skips symlinks, junctions and the active history folder. Unreadable entries are marked and excluded from the comparison. Older scans may have followed links.
+
+## Build DMD.exe on Windows
+
+The executable is a local build artifact. After installing the project, close any running copy and run these commands in the repository root. Rebuild after source changes to refresh the desktop binary.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install "pyinstaller>=6.14,<7" Pillow
+.\.venv\Scripts\python.exe tools\build_windows.py
+```
 
 ## Tests and bounded benchmark
 
