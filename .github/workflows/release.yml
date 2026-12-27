@@ -1,0 +1,80 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ASSET: DMD-${{ github.event_name == 'push' && github.ref_name || 'preview' }}-Windows-x64.exe
+
+jobs:
+  build:
+    name: Test and build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.package.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Install DMD and build tools
+        run: python -m pip install -e . "pyinstaller>=6.14,<7" Pillow
+      - name: Run tests
+        run: python -m unittest discover -s tests -t . -v
+      - name: Build standalone desktop app
+        run: python tools/build_windows.py
+      - name: Prepare EXE and SHA-256
+        id: package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release | Out-Null
+          $exe = Join-Path 'release' $env:ASSET
+          Move-Item -LiteralPath DMD.exe -Destination $exe
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$exe.sha256" -Encoding ascii -NoNewline -Value "$hash  $env:ASSET`n"
+          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Verify artifacts and publish on tag push
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+      - name: Verify the Windows build
+        run: |
+          test -s "$ASSET"
+          sha256sum "$ASSET" | diff - "$ASSET.sha256"
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          # A tag may have moved while the Windows build was running.
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          test "$commit" = "$BUILD_COMMIT"
+          gh release create "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "DMD $GITHUB_REF_NAME" --generate-notes \
+            --notes "下载 $ASSET，放到可写目录中双击启动，无需安装 Python。升级时保留 EXE 同目录下的 history 文件夹。"

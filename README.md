@@ -6,7 +6,9 @@ DMD tracks which directories and files grew between scans. It stores gzip-compre
 
 ## Windows desktop
 
-Double-click `DMD.exe` to open the app without a Python installation. Drop a folder onto the executable to preselect it. A scan only starts on request. The app stores history next to the executable, even when launched from a shortcut. Copy the adjacent `history` folder as well if moving your snapshots. The console entry point remains `.venv\Scripts\dmd.exe`.
+Download the Windows x64 `.exe` under **Assets** on the [latest release](https://github.com/banfeb/disk-memory-detect/releases/latest). Save it in a writable folder and double-click it. No Python installation is required. The matching `.sha256` file lets you verify the download.
+
+Drop a folder onto the executable to preselect it. A scan only starts on request. The app stores history next to the executable, even when launched from a shortcut. Keep the adjacent `history` folder when upgrading or moving the app. The console entry point remains `.venv\Scripts\dmd.exe`.
 
 ## Get started from source
 
@@ -60,6 +62,17 @@ The executable is a local build artifact. After installing the project, close an
 .\.venv\Scripts\python.exe -m pip install "pyinstaller>=6.14,<7" Pillow
 .\.venv\Scripts\python.exe tools\build_windows.py
 ```
+
+## Publish a Windows release
+
+Tag the commit you want to ship. It must contain the [release workflow](.github/workflows/release.yml). For example, to publish version `v0.5.1` from the current commit, run the following commands.
+
+```powershell
+git tag -a v0.5.1 -m "DMD v0.5.1"
+git push origin v0.5.1
+```
+
+Pushing a `vMAJOR.MINOR.PATCH` tag with three numeric components runs the tests and builds the Windows x64 app. After verifying the SHA-256 checksum, GitHub Actions creates a release for that tag with the EXE and checksum file attached. Branch pushes do not publish releases. For a preview build, select **Run workflow** on `main` in [Windows release](https://github.com/banfeb/disk-memory-detect/actions/workflows/release.yml) and download the artifact from the run.
 
 ## Tests and bounded benchmark
 
