@@ -1,6 +1,6 @@
 """Read 0.1.x gzip snapshots and publish compressed trees without overwriting."""
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 import gzip
 import json
 import logging
@@ -47,6 +47,9 @@ def _check_node(node):
         raise ValueError("缺少目录内容")
     if "file_id" in node and not isinstance(node["file_id"], str):
         raise ValueError("文件标识无效")
+    if not isinstance(node.get("creation_time"), (int, float, str, type(None))):
+        raise ValueError("文件时间无效")
+    node["type"] = "folder" if node["type"] == "folder" else "file"
 
 
 def _check_tree(tree, root=None, cancel=None):
@@ -58,10 +61,13 @@ def _check_tree(tree, root=None, cancel=None):
     _check_node(node)
     if node["type"] != "folder":
         raise ValueError("快照根节点无效")
-    stack = [node["children"]]
+    stack = [node]
     while stack:
         check_cancel(cancel)
-        for i, child in enumerate(stack.pop()):
+        parent = stack.pop()
+        names = set()
+        total = 0
+        for i, child in enumerate(parent["children"]):
             if i % 2048 == 0:
                 check_cancel(cancel)
             if not isinstance(child, dict) or len(child) != 1:
@@ -69,9 +75,60 @@ def _check_tree(tree, root=None, cancel=None):
             path, item = unpack(child)
             if not path:
                 raise ValueError("子路径为空")
+            name = os.path.basename(path)
+            if not name or name in names:
+                raise ValueError("同级文件名缺失或重复")
+            names.add(name)
             _check_node(item)
+            total += item["size"]
             if item["type"] == "folder":
-                stack.append(item["children"])
+                stack.append(item)
+        if total != parent["size"] and not parent.get("error"):
+            raise ValueError("目录大小与子项合计不符")
+    return tree
+
+
+# Valid JSON with directory boundaries on separate lines. A block of file
+# objects can be decoded by the C JSON decoder without expanding the entire
+# gzip into a temporary string, even when the directory tree is very deep.
+_OPEN = b',"children":[\n'
+_CLOSE = b"]}}\n"
+
+
+def _folder(line):
+    tree = json.loads(line[:-len(_OPEN)] + b"}}")
+    if not isinstance(tree, dict) or len(tree) != 1:
+        raise ValueError("目录结构无效")
+    _, node = unpack(tree)
+    if not isinstance(node, dict) or node.get("type") != "folder":
+        raise ValueError("目录头无效")
+    node["children"] = []
+    return tree
+
+
+def _read_blocks(stream, first, cancel):
+    tree = _folder(first)
+    stack = [unpack(tree)[1]["children"]]
+    for line in stream:
+        check_cancel(cancel)
+        if not stack:
+            raise ValueError("根目录结束后仍有数据")
+        if line == _CLOSE:
+            stack.pop()
+            continue
+        entries = stack[-1]
+        if bool(entries) != line.startswith(b","):
+            raise ValueError("子项分隔符无效")
+        if entries:
+            line = line[1:]
+        if line.endswith(_OPEN):
+            child = _folder(line)
+            entries.append(child)
+            stack.append(unpack(child)[1]["children"])
+        else:
+            entries.extend(json.loads(b"[" + line + b"]"))
+    if stack:
+        raise ValueError("快照不完整")
     return tree
 
 
@@ -79,7 +136,13 @@ def read_tree(path, root=None, cancel=None):
     check_cancel(cancel)
     try:
         with _open(path) as f:
-            tree = json.load(f)
+            first = f.readline(1024 * 1024)
+            if first.startswith(b'{"') and first.endswith(_OPEN):
+                tree = _read_blocks(f, first, cancel)
+            else:
+                # Indented 0.1.x and arbitrary standard JSON.
+                f.seek(0)
+                tree = json.load(f)
         return _check_tree(tree, root, cancel)
     except _INVALID as exc:
         raise ValueError(f"快照不可用 {os.path.basename(path)} ({exc})") from exc
@@ -95,25 +158,31 @@ def write_tree(path, tree, cancel=None):
         while stack:
             if len(buffer) >= 65536:
                 check_cancel(cancel)
+                if not buffer.endswith(b"\n"):
+                    buffer.append(10)
                 out.write(buffer)
                 buffer.clear()
             child = next(stack[-1], None)
             if child is None:
                 stack.pop()
                 if stack:
-                    buffer.extend(b"]}}")
+                    if buffer and not buffer.endswith(b"\n"):
+                        buffer.append(10)
+                    buffer.extend(_CLOSE)
                     comma = True
                 continue
+            name, node = unpack(child)
+            if node["type"] == "folder" and buffer and not buffer.endswith(b"\n"):
+                buffer.append(10)
             if comma:
                 buffer.append(44)
-            name, node = unpack(child)
             if node["type"] == "file":
                 buffer.extend(encode(child).encode("ascii"))
                 comma = True
             else:
                 header = {k: v for k, v in node.items() if k != "children"}
-                prefix = encode({name: header})[:-2] + ',"children":['
-                buffer.extend(prefix.encode("ascii"))
+                buffer.extend(encode({name: header})[:-2].encode("ascii"))
+                buffer.extend(_OPEN)
                 stack.append(iter(node["children"]))
                 comma = False
         out.write(buffer)
@@ -127,9 +196,9 @@ def _publish(directory, prefix, tree, cancel=None):
         temp = f.name
     try:
         write_tree(temp, tree, cancel)
+        stamp = datetime.now()
         while True:
             check_cancel(cancel)
-            stamp = datetime.now()
             target = os.path.join(directory, f"{prefix}_{stamp:%Y%m%d_%H%M%S_%f}.json.gz")
             try:
                 if os.name == "nt":
@@ -139,7 +208,7 @@ def _publish(directory, prefix, tree, cancel=None):
                     os.link(temp, target)
                 return target, stamp
             except FileExistsError:
-                continue
+                stamp += timedelta(microseconds=1)
     finally:
         if temp is not None:
             os.unlink(temp)
@@ -203,7 +272,7 @@ def snapshots(root, directory, warnings=None):
 
 def save_snapshot(directory, tree, *, usage, identities, incomplete, cancel=None):
     root, node = unpack(tree)
-    meta = {"version": 2, "used": usage.used, "free": usage.free, "total": usage.total,
+    meta = {"version": 3, "used": usage.used, "free": usage.free, "total": usage.total,
             "identities": identities, "incomplete": incomplete}
     # Do not mutate the tree shared with the live watcher.
     packed = {root: {**node, "_dmd": meta}}

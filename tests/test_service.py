@@ -76,6 +76,22 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             service.select_history(entries, start="missing")
 
+    def test_branch_summary_is_disjoint_and_keeps_direct_ranking(self):
+        self.scan()
+        packages = self.root / "python" / "lib" / "packages"
+        for name in ("one", "two", "three"):
+            dest = packages / name
+            dest.mkdir(parents=True)
+            (dest / "data").write_bytes(b"12345")
+        self.target.write_bytes(b"abcdefgh")
+        r = self.scan(summary=True)
+        self.assertEqual((r.branches[0].path, r.branches[0].growth), (str(packages), 15))
+        self.assertEqual(sum(row.growth for row in r.branches), r.growth)
+        self.assertEqual([row.net for row in r.rows], [5, 5, 5, 4])
+        output = self.cli("compare", "--topn", "1", "--summary")[1]
+        self.assertIn(str(packages), output)
+        self.assertIn("3 个增长目录", output)
+
     def test_cancel_and_missing_root_do_not_write(self):
         token = threading.Event()
         with self.assertRaises(ScanCancelled):
@@ -135,6 +151,12 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 2)
         self.assertEqual(self.cli("compare")[0], 1)
         self.assertFalse(self.history.exists())
+
+    def test_signed_snapshot_filename_is_an_argument(self):
+        name = "-1512825884_20251231_235959.json.gz"
+        with patch.object(service, "select_history", return_value=[]) as select:
+            self.assertEqual(self.cli("history", "--from", name, "--to", name)[0], 0)
+        select.assert_called_once_with([], name, name, None)
 
     def test_watch_does_not_reopen_history_on_each_change(self):
         from dmd.scanner import scan_tree

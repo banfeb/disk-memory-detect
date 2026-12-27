@@ -78,13 +78,16 @@ def _baseline(root, history_dir, cancel):
 
 
 def _report(stats, previous, snapshot, tree, mode):
+    if previous and previous.used is None:
+        stats.warnings.append("旧快照可能包括联接点，或未标记无权限路径。升级后的首次对比仅供参考。")
     return Report(growth=stats.growth, release=stats.release, rows=stats.rows,
+                  branches=stats.branches,
                   moves=stats.moves, warnings=stats.warnings, skipped=stats.skipped,
                   current_errors=stats.current_errors,
                   tree=tree, snapshot=snapshot, previous=previous, mode=mode)
 
 
-def compare(old, new, *, topn=10, minsize=0, files=3, cancel=None):
+def compare(old, new, *, topn=10, minsize=0, files=3, summary=False, cancel=None):
     """Compare two explicitly selected snapshots. Never access the scanned root."""
     if old.timestamp >= new.timestamp:
         raise ValueError("请选择时间先后不同的两个快照")
@@ -93,7 +96,7 @@ def compare(old, new, *, topn=10, minsize=0, files=3, cancel=None):
     before, after = load_tree(old, cancel), load_tree(new, cancel)
     stats = analyze(before, after, topn=topn, minsize=minsize, files=files, cancel=cancel,
                     exclude=(os.path.dirname(old.path), os.path.dirname(new.path)),
-                    detect_moves=old.identities and new.identities)
+                    detect_moves=old.identities and new.identities, summary=summary)
     if old.identities != new.identities:
         stats.warnings.append("仅一个快照包含文件标识，本次按路径对比")
     return _report(stats, old, new, after, "compare")
@@ -103,6 +106,8 @@ def _paths(root, history_dir):
     if not root or not history_dir:
         raise ValueError("扫描根目录和历史目录不能为空")
     root = os.path.abspath(root)
+    if not os.path.isdir(io_path(root)):
+        raise NotADirectoryError(f"扫描目录不存在或不可访问 {root}")
     history_dir = os.path.abspath(history_dir)
     if key(root) == key(history_dir):
         raise ValueError("历史目录和扫描根目录必须不同")
@@ -112,11 +117,11 @@ def _paths(root, history_dir):
 
 
 def _record(tree, previous, before, warnings, history_dir, mode, *,
-            topn, minsize, files, lookback_days, cancel, identities):
+            topn, minsize, files, lookback_days, cancel, identities, summary):
     root, _ = unpack(tree)
     usage = psutil.disk_usage(io_path(root))
     stats = analyze(before, tree, topn=topn, minsize=minsize, files=files, cancel=cancel,
-                    lookback_days=lookback_days, exclude=(history_dir,),
+                    lookback_days=lookback_days, exclude=(history_dir,), summary=summary,
                     detect_moves=bool(identities and previous and previous.identities))
     stats.warnings[:0] = warnings
     if previous and identities != previous.identities:
@@ -127,7 +132,7 @@ def _record(tree, previous, before, warnings, history_dir, mode, *,
     return _report(stats, previous, current, tree, mode)
 
 
-def scan(root, history_dir="./history", *, topn=10, minsize=0, lookback_days=7, files=3,
+def scan(root, history_dir="./history", *, topn=10, minsize=0, lookback_days=7, files=3, summary=False,
          identities=False, cancel=None, progress=None):
     root, history_dir = _paths(root, history_dir)
     check_cancel(cancel)
@@ -136,10 +141,10 @@ def scan(root, history_dir="./history", *, topn=10, minsize=0, lookback_days=7, 
                      identities=identities)
     return _record(tree, previous, before, warnings, history_dir, "full", topn=topn,
                    minsize=minsize, files=files, lookback_days=lookback_days,
-                   cancel=cancel, identities=identities)
+                   cancel=cancel, identities=identities, summary=summary)
 
 
-def watch(root, history_dir="./history", *, topn=10, minsize=0, lookback_days=7, files=3,
+def watch(root, history_dir="./history", *, topn=10, minsize=0, lookback_days=7, files=3, summary=False,
           identities=False, cancel=None, progress=None, interval=5.0, reconcile=3600.0):
     from dmd.incremental import watch_trees
 
@@ -151,7 +156,7 @@ def watch(root, history_dir="./history", *, topn=10, minsize=0, lookback_days=7,
         for tree, mode in stream:
             result = _record(tree, previous, before, warnings, history_dir, mode, topn=topn,
                              minsize=minsize, files=files, lookback_days=lookback_days,
-                             cancel=cancel, identities=identities)
+                             cancel=cancel, identities=identities, summary=summary)
             previous, before, warnings = result.snapshot, tree, []
             yield result
     finally:

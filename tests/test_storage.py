@@ -68,7 +68,23 @@ class StorageTests(unittest.TestCase):
                              for i in range(1900)])
         target = self.manager.save(tree)
         self.assertEqual(read_tree(target), tree)
+        with gzip.open(target, "rt", encoding="utf-8") as stream:
+            self.assertEqual(json.load(stream), tree)
         token = threading.Event()
         token.set()
         with self.assertRaises(ScanCancelled):
             write_tree(self.directory / "cancel.gz", tree, token)
+
+    def test_deep_tree_roundtrip_and_validation(self):
+        tree = file("R/" + "a/" * 450 + "leaf", 7)
+        for level in range(450, -1, -1):
+            tree = folder("R" + "/a" * level, tree)
+        result = read_tree(self.manager.save(tree))
+        for _ in range(451):
+            result = next(iter(result.values()))["children"][0]
+        self.assertEqual(next(iter(result.values()))["size"], 7)
+        bad = (folder("R", file("R/f", 7), file("R/f", 8)),
+               folder("R", file("R/f", 7, created=[])))
+        for record in bad:
+            with self.assertRaises(ValueError):
+                read_tree(self.manager.save(record))

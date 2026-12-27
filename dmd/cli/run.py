@@ -42,6 +42,7 @@ def ranking(parser):
     parser.add_argument("--topn", type=positive, default=3, help="最多展示的目录数，默认 3")
     parser.add_argument("--minsize", type=nonnegative, default=0, help="最小直属净增长字节数")
     parser.add_argument("--files", type=nonnegative, default=3, help="每个目录最多展示的增长文件数，0 隐藏")
+    parser.add_argument("--summary", action="store_true", help="另列各分支正增长汇总，自动跳过单一路径")
 
 
 def scan_options(parser):
@@ -73,6 +74,11 @@ def format_report(report, lookback_days=7):
     if report.moves:
         parts.append(f"识别到 {len(report.moves)} 个移动或重命名文件（最多列出 10 个）")
         parts.extend(f"  {move.old} -> {move.new}" for move in report.moves[:10])
+    if report.branches:
+        parts.append("分支汇总（正增长，未扣除释放，不与下方明细相加）")
+        for group in report.branches:
+            label = "（直属文件）" if group.path == snapshot.root else ""
+            parts.append(f"  {group.path}{label}    +{group.growth:,} B    {group.folders} 个增长目录")
     if report.rows:
         lines = []
         for row in report.rows:
@@ -89,7 +95,7 @@ def format_report(report, lookback_days=7):
 
 def scan_kwargs(args):
     return dict(topn=args.topn, minsize=args.minsize, files=args.files,
-                lookback_days=args.lookback_days, identities=args.identify_moves)
+                lookback_days=args.lookback_days, identities=args.identify_moves, summary=args.summary)
 
 
 class RunSubCommand(CLISubcommand):
@@ -174,7 +180,8 @@ class CompareSubCommand(HistorySubCommand):
         if len(items) < 2:
             raise ValueError("所选区间至少需要两个快照，请用 dmd history 查看")
         first = items[0] if args.start or args.days else items[-2]
-        result = service.compare(first, items[-1], topn=args.topn, minsize=args.minsize, files=args.files)
+        result = service.compare(first, items[-1], topn=args.topn, minsize=args.minsize,
+                                 files=args.files, summary=args.summary)
         print(format_report(result))
 
     def subparser_init(self, subparsers):

@@ -3,6 +3,7 @@ import math
 import random
 import threading
 import unittest
+from unittest.mock import patch
 
 from dmd.analysis import analyze, safe_time
 from dmd.scanner import ScanCancelled
@@ -62,6 +63,54 @@ class AnalysisTests(unittest.TestCase):
             r = analyze(old, new)
             self.assertEqual((r.skipped, r.net, r.growth, r.release), (1, 0, 0, 0))
             self.assertTrue(r.warnings)
+
+    def test_old_parent_failure_does_not_hide_current_errors(self):
+        old = folder("R", folder("R/A", error="denied"))
+        new = folder("R", folder("R/A", file("R/A/ok", 9),
+                                 folder("R/A/B", file("R/A/B/f", 0, error="gone")),
+                                 folder("R/A/C", error="denied")))
+        r = analyze(old, new)
+        self.assertEqual((r.net, r.skipped, r.current_errors), (0, 1, 2))
+        self.assertEqual(analyze(old, folder("R", folder("R/A"))).current_errors, 0)
+
+    def test_shared_incremental_branch_retains_errors(self):
+        branch = folder("R/A", folder("R/A/sub", file("R/A/sub/x", 0, error="gone")))
+        r = analyze(folder("R", branch), folder("R", branch, file("R/b", 15)))
+        self.assertEqual((r.growth, r.skipped, r.current_errors), (15, 1, 1))
+        self.assertIn("R/A/sub/x", r.warnings[0])
+
+    @patch("dmd.analysis._WINDOWS", True)
+    def test_case_only_change_has_no_artificial_release(self):
+        old = folder("R", folder("R/A", file("R/A/File", 12)))
+        new = folder("R", folder("R/a", file("R/a/file", 14)))
+        r = analyze(old, new)
+        self.assertEqual((r.growth, r.release), (2, 0))
+        self.assertEqual(r.rows[0].files[0].path, "R/a/file")
+
+    @patch("dmd.analysis._WINDOWS", True)
+    def test_exact_name_wins_before_case_fallback(self):
+        old = folder("R", file("R/a", 12))
+        new = folder("R", file("R/A", 7), file("R/a", 12))
+        self.assertEqual([(f.path, f.delta) for f in analyze(old, new).rows[0].files],
+                         [("R/A", 7)])
+        a = folder("R", file("R/AB", 3), file("R/ab", 8))
+        b = folder("R", file("R/Ab", 2))
+        for before, after, expected in ((a, b, (2, 11)), (b, a, (11, 2))):
+            r = analyze(before, after)
+            self.assertEqual((r.growth, r.release), expected)
+
+    @patch("dmd.analysis._WINDOWS", False)
+    def test_other_platforms_match_case_exactly(self):
+        r = analyze(folder("R", file("R/a", 12)), folder("R", file("R/A", 12)))
+        self.assertEqual((r.growth, r.release), (12, 12))
+
+    @patch("dmd.analysis._WINDOWS", True)
+    def test_invalid_creation_times_do_not_confirm_moves(self):
+        for timestamp in (None, [], "bad", math.nan, -1, 101):
+            old = folder("R", file("R/x", 10, timestamp, file_id="1:2"))
+            new = folder("R", file("R/y", 15, timestamp, file_id="1:2"))
+            r = analyze(old, new, now=100, detect_moves=True)
+            self.assertEqual((r.moves, r.growth, r.release), ([], 15, 10))
 
     def test_rename_does_not_inflate_positive_growth(self):
         old = folder("R", file("R/x", 15, file_id="1:1"))
